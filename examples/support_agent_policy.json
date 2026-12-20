@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "default": "deny",
+  "redact_keys": ["api_key", "password", "token", "card_number"],
+  "tools": {
+    "read_file": {
+      "description": "Read help-centre articles and order exports",
+      "schema": {
+        "type": "object",
+        "properties": {"path": {"type": "string", "maxLength": 300}},
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "paths": {
+        "args": ["path"],
+        "roots": ["/srv/support/kb", "/srv/support/exports"],
+        "deny_globs": ["*/.env", "*/.ssh/*", "*.pem", "*/secrets/*"]
+      },
+      "rate_limit": {"max_calls": 20, "per_seconds": 60}
+    },
+    "http_get": {
+      "description": "Call the shop's public order-status API",
+      "schema": {
+        "type": "object",
+        "properties": {"url": {"type": "string", "maxLength": 500}},
+        "required": ["url"],
+        "additionalProperties": false
+      },
+      "urls": {"args": ["url"], "allow_hosts": ["api.acme-shop.example", "*.status.acme-shop.example"], "schemes": ["https"]}
+    },
+    "send_email": {
+      "description": "Reply to the customer",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "to": {"type": "string", "format": "email", "maxLength": 254},
+          "subject": {"type": "string", "minLength": 1, "maxLength": 150},
+          "body": {"type": "string", "minLength": 1, "maxLength": 5000}
+        },
+        "required": ["to", "subject", "body"],
+        "additionalProperties": false
+      },
+      "deny_patterns": {
+        "body": ["(?i)\\b(api[_-]?key|password|BEGIN [A-Z ]*PRIVATE KEY)\\b", "https?://(?!([a-z0-9-]+\\.)*acme-shop\\.example)"]
+      },
+      "max_calls_per_session": 3
+    },
+    "refund_order": {
+      "description": "Refund all or part of an order",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "order_id": {"type": "string", "pattern": "^ORD-[0-9]{6}$"},
+          "amount": {"type": "number", "exclusiveMinimum": 0, "maximum": 5000},
+          "reason": {"type": "string", "enum": ["damaged", "late", "wrong_item", "goodwill"]}
+        },
+        "required": ["order_id", "amount", "reason"],
+        "additionalProperties": false
+      },
+      "rate_limit": {"max_calls": 2, "per_seconds": 300},
+      "approval_if": [{"arg": "amount", "gt": 100}, {"arg": "reason", "eq": "goodwill"}]
+    },
+    "run_sql": {
+      "description": "Read-only queries on the orders replica",
+      "schema": {
+        "type": "object",
+        "properties": {"query": {"type": "string", "maxLength": 2000}},
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "deny_patterns": {
+        "query": ["(?i)\\b(insert|update|delete|drop|alter|truncate|grant|copy)\\b", ";\\s*\\S", "(?i)pg_read_file|pg_sleep"]
+      }
+    },
+    "close_account": {
+      "description": "Close a customer account",
+      "schema": {
+        "type": "object",
+        "properties": {"customer_id": {"type": "string", "pattern": "^C[0-9]{7}$"}},
+        "required": ["customer_id"],
+        "additionalProperties": false
+      },
+      "require_approval": true
+    }
+  }
+}
