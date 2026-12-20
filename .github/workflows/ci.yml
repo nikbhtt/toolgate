@@ -1,0 +1,29 @@
+name: CI
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+      - name: Example session gives the expected decisions
+        run: |
+          toolgate lint examples/support_agent_policy.json
+          set +e; toolgate check examples/support_agent_policy.json examples/recorded_calls.jsonl --json report.json --audit audit.jsonl --fail-on-deny; code=$?; set -e
+          test "$code" = "1"
+          python - <<'PY'
+          import json
+          r = json.load(open("report.json"))
+          assert r["summary"] == {"allow": 5, "deny": 10, "needs_approval": 2}, r["summary"]
+          print("decisions OK")
+          PY
+          toolgate verify-audit audit.jsonl
